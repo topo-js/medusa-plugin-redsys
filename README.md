@@ -163,10 +163,10 @@ npm run build                       # medusa plugin:build, into .medusa/server
 npm run lint
 npm run typecheck
 npm run test:unit                   # the provider: form signing, notification checks
-npm run test:integration:http       # needs Postgres and a build: cart → Redsys session → notification → order
+npm run test:integration:http       # CI; locally needs a Postgres and a build: cart → Redsys session → notification → order
 ```
 
-The HTTP integration tests boot a bare Medusa app (`integration-tests/app/medusa-config.ts`) that loads the plugin and the provider from the build with Redsys' public test key, so run `npm run build` first. They create their own database with `DB_HOST`, `DB_PORT`, `DB_USERNAME` and `DB_PASSWORD` (default `postgres` on `localhost:5432`).
+The HTTP integration tests boot a bare Medusa app (`integration-tests/app/medusa-config.ts`) that loads the plugin and the provider from the build with Redsys' public test key, so run `npm run build` first. They need a Postgres, so they run in CI (the Tests workflow, with a Postgres service) on every push and pull request; locally, run lint, typecheck and the unit tests. To run them locally anyway, point `DB_HOST`, `DB_PORT`, `DB_USERNAME` and `DB_PASSWORD` at a Postgres; each run creates and drops its own database.
 
 To try it in a Medusa app while developing, run `npx medusa plugin:publish` here and `npx medusa plugin:add @topo-js/medusa-plugin-redsys` in the app, then `npm run dev` here to rebuild on change.
 

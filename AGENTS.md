@@ -13,16 +13,15 @@ Refunds are not sent to Redsys (`refundPayment` throws); they are issued from th
 
 ## Commands
 
-| Command                             | What                                                                                                                                |
-| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `npm run build`                     | `medusa plugin:build` into `.medusa/server` (the integration tests load this build)                                                 |
-| `npm run dev`                       | `medusa plugin:develop`: rebuilds and pushes to the local registry for an app that ran `npx medusa plugin:add`                      |
-| `npm run lint` / `npm run lint:fix` | ESLint with `@topo-js/eslint-config/medusa`                                                                                         |
-| `npm run typecheck`                 | `tsc --noEmit`                                                                                                                      |
-| `npm run test:unit`                 | unit specs, `src/**/__tests__/**/*.unit.spec.ts`, no database                                                                       |
-| `npm run test:integration:modules`  | module specs, `src/modules/<name>/__tests__/**`, with `moduleIntegrationTestRunner` (Postgres via `DB_*` env vars)                  |
-| `npm run test:integration:http`     | HTTP specs in `integration-tests/http`, against the bare app in `integration-tests/app` (Postgres via `DB_*` env vars; build first) |
-| `npx medusa plugin:db:generate`     | migrations after a model change                                                                                                     |
+| Command                             | What                                                                                                                                         |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run build`                     | `medusa plugin:build` into `.medusa/server` (the integration tests load this build)                                                          |
+| `npm run dev`                       | `medusa plugin:develop`: rebuilds and pushes to the local registry for an app that ran `npx medusa plugin:add`                               |
+| `npm run lint` / `npm run lint:fix` | ESLint with `@topo-js/eslint-config/medusa`                                                                                                  |
+| `npm run typecheck`                 | `tsc --noEmit`                                                                                                                               |
+| `npm run test:unit`                 | unit specs, `src/**/__tests__/**/*.unit.spec.ts`, no database                                                                                |
+| `npm run test:integration:http`     | HTTP specs in `integration-tests/http`, against the bare app in `integration-tests/app` (needs Postgres via `DB_*`: runs in CI; build first) |
+| `npx medusa plugin:db:generate`     | migrations after a model change                                                                                                              |
 
 ## Directory Structure
 
@@ -30,7 +29,6 @@ Same folders as Medusa's plugin starter (`npx create-medusa-app --plugin`). Each
 
 | Path                | What                                                                     |
 | ------------------- | ------------------------------------------------------------------------ |
-| `src/modules`       | modules (models, service, migrations, module tests in `__tests__/`)      |
 | `src/links`         | module links                                                             |
 | `src/api`           | admin and store routes, validators, middlewares                          |
 | `src/workflows`     | workflows, steps and hooks, re-exported from `index.ts`                  |
@@ -44,7 +42,6 @@ Same folders as Medusa's plugin starter (`npx create-medusa-app --plugin`). Each
 ## Tests
 
 - Unit: beside the code, `src/<folder>/__tests__/<file>.unit.spec.ts`. Pure logic (builders, mappers, validators) with no container.
-- Module: `src/modules/<name>/__tests__/<name>.spec.ts` with `moduleIntegrationTestRunner` from `@medusajs/test-utils`.
 - HTTP: `integration-tests/http/<resource>.spec.ts` with `medusaIntegrationTestRunner` and the headers from `integration-tests/helpers/auth.ts`. Register any hook a spec checks on the imported workflow file, not on the workflows index, so links are not defined twice (see the brand plugin's `brands.spec.ts`).
 - Keep these locations; don't move tests elsewhere.
 - Every create/update workflow hook gets an HTTP spec that sends `additional_data` and asserts the hook received it.
