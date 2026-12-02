@@ -1,6 +1,6 @@
 {
   "name": "@topo-js/medusa-plugin-redsys",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Redsys payment provider for Medusa 2: redirect payments (card, Bizum...) through the Redsys payment page.",
   "license": "MIT",
   "author": "TOPO",
