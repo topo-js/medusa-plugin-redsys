@@ -8,7 +8,7 @@
 npm install @topo-js/medusa-plugin-redsys
 ```
 
-Register the plugin (for its notification route and workflow) and the provider in the Payment Module:
+Register the plugin (for its notification route, workflow, transaction log and admin pages) and the provider in the Payment Module:
 
 ```ts
 // medusa-config.ts
@@ -39,7 +39,13 @@ module.exports = defineConfig({
 });
 ```
 
-Then enable **Redsys** (`pp_redsys_redsys`) in your regions. The plugin has no tables, so there is nothing to migrate.
+Run the migrations, which create the plugin's `topojs_redsys_transaction` table:
+
+```bash
+npx medusa db:migrate
+```
+
+Then enable **Redsys** (`pp_redsys_redsys`) in your regions.
 
 ## Options
 
@@ -78,7 +84,7 @@ The terminal must send online (HTTP) notifications. Optionally, have it append t
    Every session, and every amount change, gets a new order number, since Redsys rejects a reused one.
 
 2. **Redirect.** The storefront posts `form.body` to `form.url`.
-3. **Notification.** Redsys posts the signed result to `POST /hooks/redsys`. `processRedsysNotificationWorkflow` checks the signature with the session's provider and that the amount paid is the session's amount, saves the notification in the session and runs Medusa's `processPaymentWorkflow`, which completes the cart.
+3. **Notification.** Redsys posts the signed result to `POST /hooks/redsys`. `processRedsysNotificationWorkflow` checks the signature with the session's provider, records the attempt in its [transaction](#transactions), and, when it was paid for the session's amount, saves the notification in the session and runs Medusa's `processPaymentWorkflow`, which completes the cart.
 4. **Return.** Redsys sends the shopper to `return_url` with `redsys=ok` or `redsys=ko`. On `ok`, the storefront completes the cart, or finds the order the notification already created.
 
 The provider authorizes a session only from the saved notification: a valid signature, a successful response code, the same session and the same amount. Redsys charges the card at once (transaction type 0), so a paid session is captured on authorization.
@@ -86,6 +92,39 @@ The provider authorizes a session only from the saved notification: a valid sign
 Refunds are not sent to Redsys: `refundPayment` throws, so issue refunds from the Redsys portal.
 
 > Redsys does not use Medusa's generic `/hooks/payment/:provider` route, which does not store the notification the provider authorizes from. The plugin points Redsys at `/hooks/redsys` (`DS_MERCHANT_MERCHANTURL`).
+
+## Transactions
+
+Every notification Redsys sends is recorded in a `redsys_transaction` (table `topojs_redsys_transaction`), one per Redsys order number (`Ds_Order`). A repeated notification, such as Redsys' own and the one the storefront forwards, updates the same row, and a late failed notification never overrides a paid one.
+
+| Field                            | What                                                                                    |
+| -------------------------------- | --------------------------------------------------------------------------------------- |
+| `order_number`                   | `Ds_Order`, as shown in the Redsys portal                                               |
+| `status`                         | `authorized` (`Ds_Response` 0000-0099) or `failed`                                      |
+| `response_code`                  | `Ds_Response`: why an attempt failed, e.g. `9915` when the shopper cancelled on Redsys  |
+| `amount`, `currency_code`        | what Redsys charged, in the currency's units                                            |
+| `payment_session_id`, `cart_id`  | the session and cart the attempt paid for                                               |
+| `order_id`                       | the order the cart became; `null` while a paid attempt has none                         |
+| `error`                          | why a paid attempt has no order: a different amount, or the cart could not be completed |
+| `authorisation_code`, `response` | `Ds_AuthorisationCode` and the decoded parameters of the last notification              |
+
+A paid attempt without an order (`status: "authorized"`, `order_id: null`) needs a person: complete the cart or refund the payment from the Redsys portal. The server logs an error for it too.
+
+Redsys only notifies attempts that end on its page: an attempt the shopper abandons there (closing the tab, or going back) has no row.
+
+### Admin
+
+- **Orders → Redsys payments** (`/app/redsys-transactions`): every attempt with its response code explained, filtered by paid, paid without order or not paid, and searchable by Redsys order number. Each row opens the attempt with the full Redsys response.
+- **Order page**: a "Redsys payments" widget with the order's payment and the cart's earlier attempts.
+
+### Admin API
+
+| Route                                | What                                                                                                                                                                                              |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /admin/redsys-transactions`     | list; `q` (order number), `status`, `response_code`, `cart_id`, `payment_session_id`, `has_order`, `order_id` (the order's payment and its cart's attempts), `fields`, `limit`, `offset`, `order` |
+| `GET /admin/redsys-transactions/:id` | one transaction, with `response`                                                                                                                                                                  |
+
+`cart.*` and `order.*` can be requested through `fields` (read-only links).
 
 ## Storefront
 
@@ -139,7 +178,72 @@ document.body.appendChild(form);
 form.submit();
 ```
 
-The return route (`src/app/api/payment-return/route.ts`) sends the shopper back to the cart on `redsys=ko`, and places the order on `redsys=ok`. When the terminal appends the signed result to the URL OK (`Ds_SignatureVersion`, `Ds_MerchantParameters`, `Ds_Signature`), forward it to `POST /hooks/redsys` first, in case the notification is late: posting the same notification twice is safe.
+If the button shows a pending state while it redirects, unlock it when the browser restores the checkout from its back/forward cache. Otherwise a shopper who goes back from Redsys (or whose phone restores the tab) finds the button stuck and cannot pay again without reloading:
+
+```tsx
+useEffect(() => {
+  const unlock = (event: PageTransitionEvent) => {
+    if (event.persisted) setSubmitting(false);
+  };
+
+  window.addEventListener("pageshow", unlock);
+  return () => window.removeEventListener("pageshow", unlock);
+}, []);
+```
+
+The return route (`src/app/api/payment-return/route.ts`) sends the shopper back to the cart on `redsys=ko`, and places the order on `redsys=ok`. When the terminal appends the signed result to the URL OK and URL KO (`Ds_SignatureVersion`, `Ds_MerchantParameters`, `Ds_Signature`; "Enviar parámetros en las URLs" set to "SI"), forward it to `POST /hooks/redsys` first on both. On OK, this covers a late notification. On KO, it stores the Redsys response code of the failed attempt even when its notification does not arrive. Posting the same notification twice is safe.
+
+Redsys can send the shopper to the URL OK before its notification arrives. The gap can be tens of seconds when the shopper approves the payment in their bank's app, and until then the cart cannot be completed. Don't report that as a failure, or shoppers pay again. Try once in the return route, then send the shopper to a page that keeps trying:
+
+```ts
+// src/app/api/payment-return/route.ts, on redsys=ok
+try {
+  await placeOrder(cartId); // redirects to the order confirmation once the order exists
+} catch (error) {
+  unstable_rethrow(error);
+}
+
+return NextResponse.redirect(
+  `${origin}/checkout/processing?cart_id=${encodeURIComponent(cartId)}`,
+);
+```
+
+```ts
+// src/lib/data/redsys.ts ("use server"): false while the notification has not arrived
+export async function completeRedsysOrder(cartId: string) {
+  try {
+    await placeOrder(cartId);
+  } catch (error) {
+    unstable_rethrow(error);
+  }
+
+  return false;
+}
+```
+
+```tsx
+// the processing page (client component): every 2 s for about a minute
+useEffect(() => {
+  let cancelled = false;
+
+  (async () => {
+    for (let i = 0; i < 30 && !cancelled; i++) {
+      await completeRedsysOrder(cartId).catch(() => false);
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+    }
+
+    if (!cancelled) setTimedOut(true); // "your bank has not confirmed yet: don't pay again"
+  })();
+
+  return () => {
+    cancelled = true;
+  };
+}, [cartId]);
+```
+
+The notification completes the cart even if the shopper has left the page, so the order is created either way.
+
+On phones, the Redsys payment page can be lost when the shopper switches apps, for example to their bank's app or out of an in-app browser such as Instagram's or WhatsApp's. The browser then reloads the page and re-posts a form whose order number Redsys has already seen, which Redsys rejects. Paying again from the checkout works, because every attempt gets a new order number.
 
 ## Workflows
 
@@ -150,6 +254,34 @@ Exported from `@topo-js/medusa-plugin-redsys/workflows`:
 | `processRedsysNotificationWorkflow` | input: `{ Ds_SignatureVersion, Ds_MerchantParameters, Ds_Signature }`; returns the paid session or null |
 | `verifyRedsysNotificationStep`      | checks the signature and the amount; returns the session when it was paid                               |
 | `saveRedsysNotificationStep`        | saves the notification in the payment session (restores the session's data on rollback)                 |
+| `recordRedsysTransactionStep`       | records the notification in its `redsys_transaction` (kept on rollback, on purpose)                     |
+| `setRedsysTransactionOrderStep`     | sets the order a paid cart became on its transaction, or why the cart could not be completed            |
+
+### Hooks
+
+| Hook                        | Workflow                            | Receives                                                               |
+| --------------------------- | ----------------------------------- | ---------------------------------------------------------------------- |
+| `redsysTransactionRecorded` | `processRedsysNotificationWorkflow` | `{ redsys_transaction }`, once recorded and, when paid, with its order |
+
+### Extend
+
+For example, to alert the team when a shopper paid but no order was created:
+
+```ts
+// src/workflows/hooks/redsys-transaction-recorded.ts
+import { processRedsysNotificationWorkflow } from "@topo-js/medusa-plugin-redsys/workflows";
+
+processRedsysNotificationWorkflow.hooks.redsysTransactionRecorded(
+  async ({ redsys_transaction }, { container }) => {
+    if (
+      redsys_transaction.status === "authorized" &&
+      !redsys_transaction.order_id
+    ) {
+      // e.g. send a notification to the team
+    }
+  },
+);
+```
 
 ## Testing payments
 
@@ -162,8 +294,8 @@ npm install
 npm run build                       # medusa plugin:build, into .medusa/server
 npm run lint
 npm run typecheck
-npm run test:unit                   # the provider: form signing, notification checks
-npm run test:integration:http       # CI; locally needs a Postgres and a build: cart → Redsys session → notification → order
+npm run test:unit                   # the provider (form signing, notification checks) and the transaction builder
+npm run test:integration:http       # CI; locally needs a Postgres and a build: cart → Redsys session → notification → order, transactions
 ```
 
 The HTTP integration tests boot a bare Medusa app (`integration-tests/app/medusa-config.ts`) that loads the plugin and the provider from the build with Redsys' public test key, so run `npm run build` first. They need a Postgres, so they run in CI (the Tests workflow, with a Postgres service) on every push and pull request; locally, run lint, typecheck and the unit tests. To run them locally anyway, point `DB_HOST`, `DB_PORT`, `DB_USERNAME` and `DB_PASSWORD` at a Postgres; each run creates and drops its own database.

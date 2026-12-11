@@ -6,10 +6,12 @@
 
 1. The storefront creates a payment session with `provider_id: "pp_redsys_<id>"` and `data.return_url`; `initiatePayment` (`src/providers/redsys/service.ts`) signs a redirect form (new order number, `DS_MERCHANT_MERCHANTDATA` = session id) and stores it in the session data.
 2. The storefront posts `data.form` to Redsys. Redsys posts the signed result to `POST /hooks/redsys` (`src/api/hooks/redsys/route.ts`) and sends the shopper to `return_url` with `redsys=ok|ko`.
-3. `processRedsysNotificationWorkflow` checks the signature through the session's provider (`getWebhookActionAndData`), checks the amount, saves the notification in the session and runs core `processPaymentWorkflow`, which completes the cart.
+3. `processRedsysNotificationWorkflow` checks the signature through the session's provider (`getWebhookActionAndData`), records the attempt in its `redsys_transaction` (`src/modules/redsys`, one per `Ds_Order`, no compensation so it survives a failure), checks the amount, saves the notification in the session, runs core `processPaymentWorkflow`, which completes the cart, and sets the order on the transaction. Hook: `redsysTransactionRecorded`.
 4. `authorizePayment` trusts only that saved notification: valid signature, paid, same session, same amount. Transaction type 0 charges at once, so a paid session is `captured`.
 
 Refunds are not sent to Redsys (`refundPayment` throws); they are issued from the Redsys portal.
+
+The admin lists the transactions at `/app/redsys-transactions` (under Orders) and on the order page (widget), through `GET /admin/redsys-transactions`. The payment provider can't reach the plugin's module (providers get the payment module's container), so transactions are written only from the hook workflow.
 
 ## Commands
 

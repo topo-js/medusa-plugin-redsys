@@ -1,0 +1,76 @@
+{
+  "topojsRedsys": {
+    "menu": "Redsys payments",
+    "title": "Redsys payments",
+    "subtitle": "Every payment attempt Redsys notified, with its response code and the order it became.",
+    "search": "Search by Redsys order number",
+    "empty": "No Redsys payments yet",
+    "noResults": "No payments match the filters",
+    "columns": {
+      "date": "Date",
+      "orderNumber": "Redsys order",
+      "email": "Email",
+      "amount": "Amount",
+      "responseCode": "Response",
+      "order": "Order",
+      "status": "Status"
+    },
+    "status": {
+      "placed": "Paid",
+      "paid_without_order": "Paid without order",
+      "failed": "Not paid"
+    },
+    "fields": {
+      "orderNumberHint": "Order number in Redsys (Ds_Order)",
+      "error": "Problem",
+      "responseCode": "Redsys response",
+      "amount": "Amount",
+      "order": "Order",
+      "email": "Email",
+      "cart": "Cart",
+      "authorisationCode": "Authorisation code",
+      "redsysDate": "Date in Redsys",
+      "notifiedAt": "Last notification"
+    },
+    "widget": {
+      "title": "Redsys payments"
+    },
+    "toast": {
+      "loadFailed": "Could not load Redsys payments: {{message}}"
+    },
+    "responseCodes": {
+      "authorized": "Payment authorized",
+      "unknown": "Unknown code: look it up in the Redsys portal",
+      "0101": "Expired card",
+      "0102": "Card temporarily blocked or suspected of fraud",
+      "0104": "Operation not allowed for this card or terminal",
+      "0106": "PIN attempts exceeded",
+      "0116": "Insufficient funds",
+      "0118": "Card not registered",
+      "0125": "Card not effective",
+      "0129": "Wrong security code (CVV2/CVC2)",
+      "0180": "Card not served",
+      "0184": "Cardholder authentication failed",
+      "0190": "Declined by the bank without a reason",
+      "0191": "Wrong expiry date",
+      "0195": "The bank requires strong customer authentication (SCA)",
+      "0202": "Card blocked for possible fraud",
+      "0904": "Merchant not registered at FUC",
+      "0909": "Redsys system error",
+      "0912": "Issuing bank unavailable",
+      "0913": "Repeated order number",
+      "0944": "Wrong session",
+      "9064": "Wrong number of card digits",
+      "9078": "Operation type not allowed for this card",
+      "9093": "Card does not exist",
+      "9218": "The merchant does not allow secure operations by entry",
+      "9253": "Invalid card (check digit)",
+      "9673": "Cancelled during cardholder authentication (SMS or bank app)",
+      "9912": "Issuing bank unavailable",
+      "9915": "The shopper cancelled the payment on the Redsys page",
+      "9997": "Another operation with the same card is in progress",
+      "9998": "Operation requesting card details",
+      "9999": "Operation redirected to the bank for authentication"
+    }
+  }
+}

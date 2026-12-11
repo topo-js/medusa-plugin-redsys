@@ -7,13 +7,23 @@ import {
   createRegionsWorkflow,
 } from "@medusajs/medusa/core-flows";
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils";
-import { createStoreHeaders } from "../helpers/auth";
+import { processRedsysNotificationWorkflow } from "@topo-js/medusa-plugin-redsys/workflows/process-redsys-notification";
+import { createAdminHeaders, createStoreHeaders } from "../helpers/auth";
 import {
   REDSYS_SECRET_KEY,
   signRedsysNotification,
 } from "../helpers/redsys";
 
 jest.setTimeout(120 * 1000);
+
+// What the redsysTransactionRecorded hook received, registered on the build the app loads.
+const recordedTransactions: Record<string, unknown>[] = [];
+
+processRedsysNotificationWorkflow.hooks.redsysTransactionRecorded(
+  ({ redsys_transaction }) => {
+    recordedTransactions.push(redsys_transaction);
+  },
+);
 
 const RETURN_URL = "http://localhost:8000/api/payment-return?cart_id=";
 
@@ -243,6 +253,126 @@ medusaIntegrationTestRunner({
         const response = await notify({ Ds_Signature: "x" });
 
         expect(response.status).toBe(400);
+      });
+    });
+
+    describe("Redsys transactions", () => {
+      let adminHeaders: { headers: Record<string, string> };
+
+      beforeEach(async () => {
+        adminHeaders = await createAdminHeaders(container);
+      });
+
+      const listTransactions = async (query: Record<string, string> = {}) =>
+        (
+          await api.get(
+            `/admin/redsys-transactions?${new URLSearchParams(query).toString()}`,
+            adminHeaders,
+          )
+        ).data;
+
+      it("records a paid attempt with its order", async () => {
+        const { cart, session } = await createRedsysSession();
+
+        await notify(notificationFor(session));
+        // The storefront forwarding the same result updates the same row.
+        await notify(notificationFor(session));
+
+        const orderId = await orderOf(cart.id);
+        const { redsys_transactions, count } = await listTransactions({
+          cart_id: cart.id,
+        });
+
+        expect(count).toBe(1);
+        expect(redsys_transactions[0]).toMatchObject({
+          order_number: session.data.request.DS_MERCHANT_ORDER,
+          payment_session_id: session.id,
+          cart_id: cart.id,
+          order_id: orderId,
+          status: "authorized",
+          response_code: "0000",
+          amount: 12.34,
+          currency_code: "eur",
+          error: null,
+          cart: { email: "shopper@test.com" },
+        });
+
+        const { redsys_transaction } = (
+          await api.get(
+            `/admin/redsys-transactions/${redsys_transactions[0].id}`,
+            adminHeaders,
+          )
+        ).data;
+
+        expect(redsys_transaction.response.Ds_Response).toBe("0000");
+      });
+
+      it("records a cancelled attempt, which an order's page lists", async () => {
+        const { cart, session } = await createRedsysSession();
+
+        await notify(notificationFor(session, { Ds_Response: "9915" }));
+
+        const { redsys_transactions } = await listTransactions({
+          cart_id: cart.id,
+        });
+
+        expect(redsys_transactions).toEqual([
+          expect.objectContaining({
+            status: "failed",
+            response_code: "9915",
+            order_id: null,
+          }),
+        ]);
+
+        // Paying again from the same cart, with a new order number.
+        const retry = notificationFor(session, {
+          Ds_Order: "999999999999",
+        });
+
+        await notify(retry);
+
+        const orderId = await orderOf(cart.id);
+        const forOrder = await listTransactions({ order_id: orderId! });
+
+        expect(forOrder.count).toBe(2);
+        expect(
+          (await listTransactions({ status: "failed", cart_id: cart.id }))
+            .count,
+        ).toBe(1);
+      });
+
+      it("records a paid attempt without order when the amount changed", async () => {
+        const { cart, session } = await createRedsysSession();
+
+        await notify(notificationFor(session, { Ds_Amount: "999" }));
+
+        const { redsys_transactions } = await listTransactions({
+          cart_id: cart.id,
+          has_order: "false",
+        });
+
+        expect(redsys_transactions).toEqual([
+          expect.objectContaining({
+            status: "authorized",
+            order_id: null,
+            amount: 9.99,
+            error: expect.stringContaining("refund it"),
+          }),
+        ]);
+      });
+
+      it("runs the redsysTransactionRecorded hook", async () => {
+        const { session } = await createRedsysSession();
+
+        await notify(notificationFor(session, { Ds_Response: "0190" }));
+
+        expect(recordedTransactions).toContainEqual(
+          expect.objectContaining({
+            order_number: session.data.request.DS_MERCHANT_ORDER,
+            status: "failed",
+            response_code: "0190",
+          }),
+        );
       });
     });
   },
