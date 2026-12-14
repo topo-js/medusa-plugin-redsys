@@ -21,6 +21,8 @@ export type VerifiedRedsysPayment = {
   data: Record<string, unknown>;
 };
 
+const REDSYS_PROVIDER_ID = /^pp_redsys(-[a-z]+)?_/;
+
 export const verifyRedsysNotificationStepId = "verify-redsys-notification";
 
 /**
@@ -50,8 +52,8 @@ export const verifyRedsysNotificationStep = createStep(
       ? await paymentModule.listPaymentSessions({ id: sessionId })
       : [];
 
-    // Every Redsys provider id is pp_redsys_<id>, whatever id the project registers it with.
-    if (!session?.provider_id.startsWith("pp_redsys_")) {
+    // Every Redsys provider id is pp_redsys_<id> or pp_redsys-<method>_<id>, whatever id the project registers it with.
+    if (!session || !REDSYS_PROVIDER_ID.test(session.provider_id)) {
       throw new MedusaError(
         MedusaError.Types.NOT_FOUND,
         "No Redsys payment session for this notification",

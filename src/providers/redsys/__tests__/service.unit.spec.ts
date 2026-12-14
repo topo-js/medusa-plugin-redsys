@@ -1,6 +1,11 @@
 import crypto from "crypto";
 import { PaymentActions } from "@medusajs/framework/utils";
 import RedsysProviderService from "../service";
+import {
+  RedsysBizumProviderService,
+  RedsysCardProviderService,
+  RedsysXpayProviderService,
+} from "../services";
 import type { RedsysOptions, RedsysSessionData } from "../types";
 
 // Redsys' public test terminal key.
@@ -59,10 +64,7 @@ const params = (overrides: Record<string, string> = {}) => ({
 });
 
 const logger = { error: jest.fn(), info: jest.fn() };
-const provider = new RedsysProviderService(
-  { logger } as never,
-  options,
-);
+const provider = new RedsysProviderService({ logger } as never, options);
 
 const initiate = (data: Record<string, unknown> = {}) =>
   provider.initiatePayment({
@@ -116,6 +118,44 @@ describe("RedsysProviderService.initiatePayment", () => {
     });
     expect(session.notification).toBeNull();
   });
+
+  it("offers every method of the terminal", async () => {
+    const { data } = await initiate();
+
+    expect(
+      (data as RedsysSessionData).request.DS_MERCHANT_PAYMETHODS,
+    ).toBeUndefined();
+  });
+
+  it.each([
+    [RedsysCardProviderService, "redsys-card", "C"],
+    [RedsysBizumProviderService, "redsys-bizum", "z"],
+    [RedsysXpayProviderService, "redsys-xpay", "xpay"],
+  ])(
+    "%p opens the Redsys page on one method",
+    async (Service, identifier, paymethods) => {
+      const methodProvider = new Service({ logger } as never, options);
+      const { data } = await methodProvider.initiatePayment({
+        amount: 12.34,
+        currency_code: "eur",
+        data: { return_url: "https://shop.test/r" },
+        context: { idempotency_key: "payses_1" },
+      });
+      const { data: updated } = await methodProvider.updatePayment({
+        data: data!,
+        amount: 20,
+        currency_code: "eur",
+      });
+
+      expect(Service.identifier).toBe(identifier);
+      expect((data as RedsysSessionData).request.DS_MERCHANT_PAYMETHODS).toBe(
+        paymethods,
+      );
+      expect(
+        (updated as RedsysSessionData).request.DS_MERCHANT_PAYMETHODS,
+      ).toBe(paymethods);
+    },
+  );
 
   it("drops a notification sent by the storefront", async () => {
     const { data } = await initiate({

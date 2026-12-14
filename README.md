@@ -45,7 +45,22 @@ Run the migrations, which create the plugin's `topojs_redsys_transaction` table:
 npx medusa db:migrate
 ```
 
-Then enable **Redsys** (`pp_redsys_redsys`) in your regions.
+Then enable the Redsys providers you want in your regions (see [Payment methods](#payment-methods)).
+
+## Payment methods
+
+One registration gives four providers. Each one opens the Redsys payment page on a different method, through `DS_MERCHANT_PAYMETHODS`, so the checkout can show a button per method:
+
+| Provider id (with `id: "redsys"`) | Redsys page shows                                                | `DS_MERCHANT_PAYMETHODS` |
+| --------------------------------- | ---------------------------------------------------------------- | ------------------------ |
+| `pp_redsys_redsys`                | every method the terminal has                                    | not sent                 |
+| `pp_redsys-card_redsys`           | card only                                                        | `C`                      |
+| `pp_redsys-bizum_redsys`          | Bizum only                                                       | `z`                      |
+| `pp_redsys-xpay_redsys`           | Google Pay or Apple Pay, whichever the shopper's device supports | `xpay`                   |
+
+Enable in each region only the methods your terminal has: your bank activates Bizum and Google Pay / Apple Pay on the terminal, and Redsys rejects a payment for a method the terminal lacks. Redsys has no value for Google Pay alone or Apple Pay alone on its payment page.
+
+All of them share the options, the notification route, the [transaction log](#transactions) and the hook. Each transaction's `response.Ds_ProcessedPayMethod` says which method Redsys used.
 
 ## Options
 
@@ -135,6 +150,7 @@ With the [Next.js starter](https://github.com/medusajs/nextjs-starter-medusa), t
 export async function startRedsysPayment(
   cart: HttpTypes.StoreCart,
   countryCode: string,
+  providerId: string, // e.g. "pp_redsys-bizum_redsys"
 ) {
   const returnUrl = new URL(
     "/api/payment-return",
@@ -146,13 +162,13 @@ export async function startRedsysPayment(
   // A new session per attempt: Redsys needs a new order number every time.
   const { payment_collection } = await sdk.store.payment.initiatePaymentSession(
     cart,
-    { provider_id: "pp_redsys_redsys", data: { return_url: returnUrl.href } },
+    { provider_id: providerId, data: { return_url: returnUrl.href } },
     {},
     await getAuthHeaders(),
   );
 
   const session = payment_collection.payment_sessions?.find(
-    (s) => s.provider_id === "pp_redsys_redsys",
+    (s) => s.provider_id === providerId,
   );
 
   return session!.data.form as { url: string; body: Record<string, string> };
@@ -161,7 +177,7 @@ export async function startRedsysPayment(
 
 ```tsx
 // the payment button (client component)
-const { url, body } = await startRedsysPayment(cart, countryCode);
+const { url, body } = await startRedsysPayment(cart, countryCode, providerId);
 const form = document.createElement("form");
 form.method = "POST";
 form.action = url;

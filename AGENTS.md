@@ -4,7 +4,7 @@
 
 ## Payment flow
 
-1. The storefront creates a payment session with `provider_id: "pp_redsys_<id>"` and `data.return_url`; `initiatePayment` (`src/providers/redsys/service.ts`) signs a redirect form (new order number, `DS_MERCHANT_MERCHANTDATA` = session id) and stores it in the session data.
+1. The storefront creates a payment session with `provider_id: "pp_redsys_<id>"` (or `pp_redsys-card_<id>`, `pp_redsys-bizum_<id>`, `pp_redsys-xpay_<id>`: subclasses in `src/providers/redsys/services` that set `DS_MERCHANT_PAYMETHODS` to `C`, `z`, `xpay`) and `data.return_url`; `initiatePayment` (`src/providers/redsys/service.ts`) signs a redirect form (new order number, `DS_MERCHANT_MERCHANTDATA` = session id) and stores it in the session data.
 2. The storefront posts `data.form` to Redsys. Redsys posts the signed result to `POST /hooks/redsys` (`src/api/hooks/redsys/route.ts`) and sends the shopper to `return_url` with `redsys=ok|ko`.
 3. `processRedsysNotificationWorkflow` checks the signature through the session's provider (`getWebhookActionAndData`), records the attempt in its `redsys_transaction` (`src/modules/redsys`, one per `Ds_Order`, no compensation so it survives a failure), checks the amount, saves the notification in the session, runs core `processPaymentWorkflow`, which completes the cart, and sets the order on the transaction. Hook: `redsysTransactionRecorded`.
 4. `authorizePayment` trusts only that saved notification: valid signature, paid, same session, same amount. Transaction type 0 charges at once, so a paid session is `captured`.

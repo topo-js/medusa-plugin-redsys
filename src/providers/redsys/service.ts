@@ -52,6 +52,8 @@ type InjectedDependencies = {
 
 /**
  * Redsys redirect payments (card, Bizum... whatever the terminal offers on its payment page).
+ * The `redsys-card`, `redsys-bizum` and `redsys-xpay` providers (`./services`) extend it to
+ * open the payment page on a single method, through DS_MERCHANT_PAYMETHODS.
  *
  * Creating a session signs a redirect form, stored in the session data, that the storefront
  * posts to Redsys. Redsys posts the signed result to POST /hooks/redsys, which saves it in the
@@ -60,6 +62,11 @@ type InjectedDependencies = {
  */
 class RedsysProviderService extends AbstractPaymentProvider<RedsysOptions> {
   static identifier = "redsys";
+  /**
+   * DS_MERCHANT_PAYMETHODS: the only method the Redsys page offers. Unset, it offers every
+   * method the terminal has. Redsys rejects the payment if the terminal lacks the method.
+   */
+  static paymethods: string | undefined = undefined;
 
   protected logger_: Logger;
   protected options_: RedsysOptions;
@@ -245,6 +252,12 @@ class RedsysProviderService extends AbstractPaymentProvider<RedsysOptions> {
       DS_MERCHANT_URLOK: result("ok"),
       DS_MERCHANT_URLKO: result("ko"),
     };
+
+    const { paymethods } = this.constructor as typeof RedsysProviderService;
+
+    if (paymethods) {
+      request.DS_MERCHANT_PAYMETHODS = paymethods;
+    }
 
     return { request, form: this.redsys_.createRedirectForm(request) };
   }
